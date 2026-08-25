@@ -1,0 +1,275 @@
+local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
+local VirtualInputManager = game:GetService("VirtualInputManager")
+local VirtualUser = game:GetService("VirtualUser")
+local CoreGui = game:GetService("CoreGui")
+
+local LocalPlayer = Players.LocalPlayer
+
+--------------------------------------------------------------------------------
+-- SETTINGAN AMAN DENGAN RANDOM VARIATION
+--------------------------------------------------------------------------------
+-- Kepiting & Dupa (Area Dekat): Kecepatan diacak antara 55 - 65
+local MIN_DEKAT, MAX_DEKAT = 55, 65  
+-- Gagak (Area Jauh): Kecepatan diacak antara 25 - 35
+local MIN_JAUH, MAX_JAUH = 25, 35    
+
+local scriptRunning = true
+
+-- Status Toggle Masing-masing
+local _G_FarmKepiting = false
+local _G_FarmDupa = false
+local _G_FarmGagak = false
+
+--------------------------------------------------------------------------------
+-- 1. ANTI-AFK BYPASS
+--------------------------------------------------------------------------------
+local afkConnection
+afkConnection = LocalPlayer.Idled:Connect(function()
+	if not scriptRunning then 
+		if afkConnection then afkConnection:Disconnect() end
+		return 
+	end
+	VirtualUser:CaptureController()
+	VirtualUser:ClickButton2(Vector2.new(0, 0))
+end)
+
+--------------------------------------------------------------------------------
+-- 2. GUI SEPARATED (KEPITING, DUPA, GAGAK)
+--------------------------------------------------------------------------------
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "MiloGantengGui_UltraSafe"
+ScreenGui.ResetOnSpawn = false
+
+pcall(function() ScreenGui.Parent = CoreGui end)
+if not ScreenGui.Parent then ScreenGui.Parent = LocalPlayer:WaitForChild("PlayerGui") end
+
+local Frame = Instance.new("Frame")
+Frame.Size = UDim2.new(0, 230, 0, 160) -- Lebar disesuaikan dikit biar teks barunya pas
+Frame.Position = UDim2.new(0.05, 0, 0.4, 0)
+Frame.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+Frame.Active = true
+Frame.Draggable = true
+Frame.Parent = ScreenGui
+
+Instance.new("UICorner", Frame).CornerRadius = UDim.new(0, 8)
+
+-- Judul Diganti Menjadi: LEAK = PENYEMBAH SETAN (Bold & Besar)
+local Title = Instance.new("TextLabel")
+Title.Size = UDim2.new(1, -30, 0, 30)
+Title.Position = UDim2.new(0, 8, 0, 4)
+Title.BackgroundTransparency = 1
+Title.Text = "LEAK = PENYEMBAH SETAN"
+Title.TextColor3 = Color3.fromRGB(255, 215, 0)
+Title.Font = Enum.Font.SourceSansBold
+Title.TextSize = 14 -- Ukuran disesuaikan agar muat rapi di frame
+Title.TextXAlignment = Enum.TextXAlignment.Left
+Title.Parent = Frame
+
+-- Tombol Close X
+local ButtonClose = Instance.new("TextButton")
+ButtonClose.Size = UDim2.new(0, 20, 0, 20)
+ButtonClose.Position = UDim2.new(1, -24, 0, 6)
+ButtonClose.BackgroundColor3 = Color3.fromRGB(180, 40, 40)
+ButtonClose.Text = "X"
+ButtonClose.TextColor3 = Color3.fromRGB(255, 255, 255)
+ButtonClose.Font = Enum.Font.SourceSansBold
+ButtonClose.TextSize = 12
+ButtonClose.Parent = Frame
+Instance.new("UICorner", ButtonClose).CornerRadius = UDim.new(0, 4)
+
+-- Helper buat bikin Tombol Toggle
+local function createToggleButton(name, posY)
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(1, -16, 0, 32)
+	btn.Position = UDim2.new(0, 8, 0, posY)
+	btn.BackgroundColor3 = Color3.fromRGB(220, 50, 50)
+	btn.Text = name .. " : OFF"
+	btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	btn.Font = Enum.Font.SourceSansBold
+	btn.TextSize = 13
+	btn.Parent = Frame
+	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
+	return btn
+end
+
+local BtnKepiting = createToggleButton("Kepiting", 36)
+local BtnDupa = createToggleButton("Dupa", 74)
+local BtnGagak = createToggleButton("Gagak", 112)
+
+--------------------------------------------------------------------------------
+-- 3. FILTER SPESIFIK MASING-MASING ITEM
+--------------------------------------------------------------------------------
+local function getTargetPrompts()
+	local prompts = {}
+	
+	for _, prompt in ipairs(workspace:GetDescendants()) do
+		if prompt:IsA("ProximityPrompt") then
+			local parent = prompt.Parent
+			if parent then
+				local parentName = parent.Name:lower()
+				local grandParentName = (parent.Parent) and parent.Parent.Name:lower() or ""
+				local actionText = prompt.ActionText:lower()
+				local objText = prompt.ObjectText:lower()
+				
+				local isBlacklisted = parentName:find("sate") or grandParentName:find("sate") 
+					or objText:find("sate") or actionText:find("sate")
+					or parentName:find("rak") or grandParentName:find("rak") 
+					or objText:find("rak") or actionText:find("rak")
+					or actionText:find("beli") or actionText:find("buy")
+				
+				if not isBlacklisted and prompt.Enabled and prompt:IsDescendantOf(workspace) then
+					local isKepiting = parentName:find("kepiting") or grandParentName:find("kepiting") or objText:find("kepiting")
+					local isDupa = parentName:find("dupa") or grandParentName:find("dupa") or objText:find("dupa")
+					local isGagak = parentName:find("gagak") or grandParentName:find("gagak") or objText:find("gagak")
+					
+					if (_G_FarmKepiting and isKepiting) or (_G_FarmDupa and isDupa) or (_G_FarmGagak and isGagak) then
+						local targetPart = parent:IsA("BasePart") and parent or parent:FindFirstChildWhichIsA("BasePart")
+						if targetPart then
+							local itemType = isGagak and "Jauh" or "Dekat"
+							table.insert(prompts, {Prompt = prompt, Part = targetPart, Type = itemType})
+						end
+					end
+				end
+			end
+		end
+	end
+	return prompts
+end
+
+--------------------------------------------------------------------------------
+-- 4. INTERAKSI VIRTUAL 'E' DENGAN JITTER MANUSIA
+--------------------------------------------------------------------------------
+local function doInteract(prompt)
+	if not prompt or not prompt.Parent or not prompt:IsDescendantOf(workspace) then return end
+	
+	prompt.RequiresLineOfSight = false
+	prompt.MaxActivationDistance = 25
+	
+	local holdTime = prompt.HoldDuration or 0.5
+	
+	if fireproximityprompt then
+		pcall(function() fireproximityprompt(prompt, holdTime) end)
+		pcall(function() fireproximityprompt(prompt, 0) end)
+	end
+	
+	pcall(function()
+		VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.E, false, game)
+	end)
+	
+	task.wait(holdTime + math.random(40, 90) / 1000)
+	
+	pcall(function()
+		VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.E, false, game)
+	end)
+end
+
+--------------------------------------------------------------------------------
+-- 5. LOOPING UTAMA DENGAN RANDOM SPEED & ANTI-DETECTION
+--------------------------------------------------------------------------------
+task.spawn(function()
+	math.randomseed(tick())
+	while scriptRunning do
+		task.wait(math.random(80, 150) / 1000)
+		
+		if _G_FarmKepiting or _G_FarmDupa or _G_FarmGagak then
+			local farmDataList = getTargetPrompts()
+			
+			for _, itemData in ipairs(farmDataList) do
+				if not scriptRunning or not (_G_FarmKepiting or _G_FarmDupa or _G_FarmGagak) then break end
+				
+				local prompt = itemData.Prompt
+				local targetPart = itemData.Part
+				local itemType = itemData.Type
+				
+				local currentSpeed = 30
+				if itemType == "Dekat" then
+					currentSpeed = math.random(MIN_DEKAT, MAX_DEKAT)
+				else
+					currentSpeed = math.random(MIN_JAUH, MAX_JAUH)
+				end
+				
+				if prompt and prompt.Parent and prompt:IsDescendantOf(workspace) and prompt.Enabled and targetPart then
+					local char = LocalPlayer.Character
+					local root = char and char:FindFirstChild("HumanoidRootPart")
+					local hum = char and char:FindFirstChildOfClass("Humanoid")
+					
+					if root and hum and hum.Health > 0 then
+						root.Anchored = true 
+						hum.PlatformStand = true
+						
+						for _, part in ipairs(char:GetDescendants()) do
+							if part:IsA("BasePart") then part.CanCollide = false end
+						end
+						
+						local targetPos = targetPart.Position
+						local myPos = root.Position
+						local dir = (myPos - targetPos).Unit 
+						if dir.Magnitude ~= dir.Magnitude then 
+							dir = Vector3.new(0, 0, 1) 
+						end
+						
+						local randomOffsetX = math.random(-50, 50) / 100
+						local randomOffsetZ = math.random(-50, 50) / 100
+						local safeTargetPos = targetPos + Vector3.new((dir.X * 3.5) + randomOffsetX, 1.2, (dir.Z * 3.5) + randomOffsetZ)
+						local safeTargetCFrame = CFrame.new(safeTargetPos, targetPos)
+						
+						local dist = (root.Position - safeTargetCFrame.Position).Magnitude
+						local duration = dist / currentSpeed
+						if duration < 0.08 then duration = 0.08 end
+						
+						local tween = TweenService:Create(root, TweenInfo.new(duration, Enum.EasingStyle.Linear), {CFrame = safeTargetCFrame})
+						tween:Play()
+						
+						tween.Completed:Wait()
+						
+						root.CFrame = safeTargetCFrame
+						root.AssemblyLinearVelocity = Vector3.new(math.random(-5,5), math.random(0,5), math.random(-5,5))
+						
+						root.Anchored = false 
+						hum.PlatformStand = false
+						
+						task.wait(math.random(30, 70) / 1000)
+						doInteract(prompt)
+						task.wait(math.random(50, 100) / 1000)
+					end
+				end
+			end
+		end
+	end
+end)
+
+--------------------------------------------------------------------------------
+-- 6. EVENT TOMBOL TOGGLE
+--------------------------------------------------------------------------------
+BtnKepiting.MouseButton1Click:Connect(function()
+	_G_FarmKepiting = not _G_FarmKepiting
+	BtnKepiting.Text = "Kepiting : " .. (_G_FarmKepiting and "ON" or "OFF")
+	BtnKepiting.BackgroundColor3 = _G_FarmKepiting and Color3.fromRGB(50, 200, 50) or Color3.fromRGB(220, 50, 50)
+end)
+
+BtnDupa.MouseButton1Click:Connect(function()
+	_G_FarmDupa = not _G_FarmDupa
+	BtnDupa.Text = "Dupa : " .. (_G_FarmDupa and "ON" or "OFF")
+	BtnDupa.BackgroundColor3 = _G_FarmDupa and Color3.fromRGB(50, 200, 50) or Color3.fromRGB(220, 50, 50)
+end)
+
+BtnGagak.MouseButton1Click:Connect(function()
+	_G_FarmGagak = not _G_FarmGagak
+	BtnGagak.Text = "Gagak : " .. (_G_FarmGagak and "ON" or "OFF")
+	BtnGagak.BackgroundColor3 = _G_FarmGagak and Color3.fromRGB(50, 200, 50) or Color3.fromRGB(220, 50, 50)
+end)
+
+ButtonClose.MouseButton1Click:Connect(function()
+	scriptRunning = false
+	_G_FarmKepiting = false
+	_G_FarmDupa = false
+	_G_FarmGagak = false
+	if LocalPlayer.Character then
+		local root = LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+		local hum = LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+		if root then root.Anchored = false end
+		if hum then hum.PlatformStand = false end
+	end
+	ScreenGui:Destroy()
+end)
